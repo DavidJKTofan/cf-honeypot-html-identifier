@@ -112,7 +112,10 @@ function fakeApi(acct: FakeAccount): Recorded {
 			const v = table?.[Number(url.searchParams.get("query_id"))] ?? [];
 			if (typeof v === "number") return new Response(`error code: ${v}`, { status: v });
 			const list = excludeDismissed ? v.filter((m) => m.dismissed !== true) : v;
-			return ok({ matches: list, total: list.length });
+			// Like the API: one page of `limit` matches from `offset`, with the total.
+			const offset = Number(url.searchParams.get("offset") ?? 0);
+			const limit = Number(url.searchParams.get("limit") ?? 100);
+			return ok({ matches: list.slice(offset, offset + limit), total: list.length });
 		};
 		switch (url.pathname.slice(`/client/v4/accounts/${ACCOUNT}`.length)) {
 			case `${V2}/domain/queries`:
@@ -157,7 +160,7 @@ afterEach(() => {
 describe("Brand Protection intake: which queries", () => {
 	it("reads only the tagged demo query through the v2 API, never the legacy v1 store", async () => {
 		const { out, rec } = await intake(account());
-		expect(out).toEqual({ hosts: ["automatic-demo-shop.example"], read: ["domain:honeypot-demo"], missing: [], errors: [], undated: 0, distant: 0 });
+		expect(out).toEqual({ hosts: ["automatic-demo-shop.example"], read: ["domain:honeypot-demo"], missing: [], errors: [], undated: 0, distant: 0, truncated: [] });
 		expect(rec.unexpected).toEqual([]);
 		expect(paths(rec).filter((p) => !p.startsWith(V2))).toEqual([]);
 		// Other brands' and people's queries are listed, but their matches are never even requested.
@@ -168,7 +171,7 @@ describe("Brand Protection intake: which queries", () => {
 		const acct = account();
 		acct.domainQueries = acct.domainQueries.filter((q) => q.query_tag !== "honeypot-demo");
 		const { out, rec } = await intake(acct);
-		expect(out).toEqual({ hosts: [], read: [], missing: ["honeypot-demo"], errors: [], undated: 0, distant: 0 });
+		expect(out).toEqual({ hosts: [], read: [], missing: ["honeypot-demo"], errors: [], undated: 0, distant: 0, truncated: [] });
 		expect(rec.unexpected).toEqual([]);
 		// Positive control: the same account with the query present yields its match.
 		expect((await intake(account())).out.hosts).toEqual(["automatic-demo-shop.example"]);
@@ -294,6 +297,24 @@ describe("Brand Protection intake: which matches", () => {
 		expect(out.distant).toBe(1);
 	});
 
+	it("noise doesn't crowd out a close match: one call reads 100 matches, a full page is reported", async () => {
+		const acct = account();
+		// Shaped like the demo query on its first day: 33 undismissed look-back matches, all noise,
+		// newest first. A close match ranked behind them must still be read.
+		const noise = (n: number) => Array.from({ length: n }, (_, i) => domainMatch(`checkout-demo-${i}.example`, HOUR_AGO, false, 4 + (i % 10)));
+		acct.domainMatches[101] = [...noise(33), domainMatch("automatic-demo-shop.example", HOUR_AGO, false, 5)];
+		const { out, rec } = await intake(acct);
+		expect(out.hosts).toEqual(["automatic-demo-shop.example"]);
+		expect(out.distant).toBe(33);
+		expect(out.truncated).toEqual([]);
+		expect(rec.requests.filter((u) => u.pathname.endsWith(`${V2}/domain/matches`))).toHaveLength(1);
+
+		// A page that comes back full may have left matches unread: the summary says so.
+		acct.domainMatches[101] = noise(150);
+		const full = await intake(acct);
+		expect(full.out).toMatchObject({ hosts: [], distant: 100, truncated: ["domain:honeypot-demo"] });
+	});
+
 	it("caps the hosts per run", async () => {
 		const acct = account();
 		acct.domainMatches[101] = Array.from({ length: 40 }, (_, i) => domainMatch(`look-alike-${i}.example`));
@@ -364,11 +385,11 @@ describe("MaintenanceWorkflow: Brand Protection leads", () => {
 		expect(rec.unexpected).toEqual([]);
 		const out = (await instance.getOutput()) as { brandLeads: unknown; brandProtection: unknown };
 		expect(out.brandLeads).toBe(1);
-		expect(out.brandProtection).toEqual({ read: ["domain:honeypot-demo"], missing: [], errors: [], undated: 0, distant: 0 });
+		expect(out.brandProtection).toEqual({ read: ["domain:honeypot-demo"], missing: [], errors: [], undated: 0, distant: 0, truncated: [] });
 	});
 
 	it("records each host as a pending brand_protection lead, one step per host; one failing host doesn't stop the others", async () => {
-		const found: BrandIntake = { hosts: ["bp-a.example", "bp-b.example", "bp-c.example"], read: ["domain:honeypot-demo"], missing: [], errors: [], undated: 0, distant: 0 };
+		const found: BrandIntake = { hosts: ["bp-a.example", "bp-b.example", "bp-c.example"], read: ["domain:honeypot-demo"], missing: [], errors: [], undated: 0, distant: 0, truncated: [] };
 		await using instance = await introspectWorkflowInstance(env.MAINTENANCE, "maint-brand");
 		await instance.modify(async (m) => {
 			await m.disableSleeps();
@@ -381,7 +402,7 @@ describe("MaintenanceWorkflow: Brand Protection leads", () => {
 		await instance.waitForStatus("complete");
 		const out = (await instance.getOutput()) as { brandLeads: number; brandProtection: unknown };
 		expect(out.brandLeads).toBe(2);
-		expect(out.brandProtection).toEqual({ read: ["domain:honeypot-demo"], missing: [], errors: [], undated: 0, distant: 0 });
+		expect(out.brandProtection).toEqual({ read: ["domain:honeypot-demo"], missing: [], errors: [], undated: 0, distant: 0, truncated: [] });
 		const leads = await listLeads(env.DB, "pending");
 		expect(leads.map((l) => l.host).sort()).toEqual(["bp-a.example", "bp-c.example"]);
 		expect(leads.every((l) => l.source === "brand_protection")).toBe(true);

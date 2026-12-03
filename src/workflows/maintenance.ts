@@ -180,7 +180,7 @@ export class MaintenanceWorkflow extends WorkflowEntrypoint<Env, unknown> {
 			staleLeads,
 			hotlinkLeads,
 			brandLeads,
-			brandProtection: typeof brand === "string" ? null : { read: brand.read, missing: brand.missing, errors: brand.errors, undated: brand.undated, distant: brand.distant },
+			brandProtection: typeof brand === "string" ? null : { read: brand.read, missing: brand.missing, errors: brand.errors, undated: brand.undated, distant: brand.distant, truncated: brand.truncated },
 			flagDigest,
 		};
 		log("info", "maintenance complete", summary);

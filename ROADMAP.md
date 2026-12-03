@@ -38,6 +38,7 @@ Nothing under "Ideas" is built yet.
 - Only queries whose tag is in the new `BRAND_PROTECTION_TAGS` var count (the demo: `honeypot-demo`, with the zone's name as its patterns).
 - Matches must be undismissed and dated within the last 2 days, and our own hosts and their parent domains are skipped.
 - A domain match must be close to its query: the name contains one of its patterns, or the edit distance is at most 2. The demo query's first look-back returned 17 unrelated domains that shared only "demo" or "automatic" (edit distances 4 to 15). Brand Protection rated all of them high quality and AI-confirmed, so its own filters don't help.
+- Each query's one call reads 100 matches, not 25: the filter runs after the read, and by the first live run the query had 33 noise matches that a 25-match read would have stopped at. A full page shows up in the summary's `truncated`.
 - Each query is read on its own: one failing query is reported in the summary, and the others still count.
 - `test/brand.test.ts` serves a fake account whose v1 store still has the deleted query. Its end-to-end test fails on the old code, which posted that query's match, and each guard above has a mutation that turns a test red.
 

@@ -18,7 +18,10 @@
  *   similarity threshold.
  * - Our own hosts are skipped: a canonical host, or a parent domain of one (a query for the
  *   site's own name matches the site's own apex).
- * - One call per tagged query. A failing query is reported in `errors` and the others still
+ * - One call per tagged query, for its newest BP_MATCHES_PER_QUERY matches: more than BP_MAX_LEADS,
+ *   because the closeness filter drops noise after the read, and a page of noise must not hide a
+ *   close match. A page that comes back full is reported in `truncated` (older matches unread).
+ * - A failing query is reported in `errors` and the others still
  *   count; when every match call fails, it throws so the Workflow step retries. A 401 or 403
  *   (the token lacks Cloudforce One Read) is reported once, without retries.
  *
@@ -30,8 +33,10 @@ import { CfApiError, cfApi, type CfApi, type CfApiOptions } from "../integration
 
 /** Only matches first seen this recently become leads. */
 export const BP_RECENT_DAYS = 2;
-/** Hard cap on Brand Protection leads per run, and on the matches read per query. */
+/** Hard cap on Brand Protection leads per run. */
 export const BP_MAX_LEADS = 25;
+/** Matches read per query, newest first, in one call (Brand Protection calls count against the Intel quota). */
+export const BP_MATCHES_PER_QUERY = 100;
 /** A domain match that doesn't contain a pattern must be at most this many edits away from one. */
 export const BP_MAX_EDIT_DISTANCE = 2;
 
@@ -54,6 +59,8 @@ export interface BrandIntake {
 	undated: number;
 	/** Domain matches skipped as not close to their query (no pattern in the name, edit distance > 2). */
 	distant: number;
+	/** Queries whose read came back full (BP_MATCHES_PER_QUERY matches): their older matches went unread. */
+	truncated: string[];
 }
 
 /**
@@ -100,6 +107,7 @@ export async function collectBrandHosts(api: CfApi, cfg: Config, now: number): P
 	const found = new Set<string>();
 	const read: string[] = [];
 	const errors: string[] = [];
+	const truncated: string[] = [];
 	let undated = 0;
 	let distant = 0;
 	let calls = 0;
@@ -115,11 +123,12 @@ export async function collectBrandHosts(api: CfApi, cfg: Config, now: number): P
 		if (t === null) undated++;
 		else if (t >= since) hosts.add(host);
 	};
-	const readQuery = async (label: string, fetchMatches: () => Promise<void>) => {
+	/** `fetchMatches` reads one page and returns how many matches it held. */
+	const readQuery = async (label: string, fetchMatches: () => Promise<number>) => {
 		if (hosts.size >= BP_MAX_LEADS) return;
 		calls++;
 		try {
-			await fetchMatches();
+			if ((await fetchMatches()) >= BP_MATCHES_PER_QUERY) truncated.push(label);
 			read.push(label);
 		} catch (err) {
 			if (accessDenied(err)) throw err;
@@ -133,9 +142,11 @@ export async function collectBrandHosts(api: CfApi, cfg: Config, now: number): P
 		found.add(tag);
 		const patterns = (q.parameters?.string_matches ?? []).map((s) => compact(String(s?.pattern ?? "")));
 		await readQuery(`domain:${tag}`, async () => {
-			for (const m of await api.brandDomainMatches(q.query_id, BP_MAX_LEADS)) {
+			const matches = await api.brandDomainMatches(q.query_id, BP_MATCHES_PER_QUERY);
+			for (const m of matches) {
 				if (m.dismissed !== true) consider(m.domain, m.first_seen, (host) => isCloseMatch(host, patterns, m.edit_distance));
 			}
+			return matches.length;
 		});
 	}
 	for (const q of await api.brandLogoQueries()) {
@@ -143,12 +154,14 @@ export async function collectBrandHosts(api: CfApi, cfg: Config, now: number): P
 		if (!tags.has(tag)) continue;
 		found.add(tag);
 		await readQuery(`logo:${tag}`, async () => {
-			for (const m of await api.brandLogoMatches(q.id, BP_MAX_LEADS)) consider(m.domain, m.matched_at);
+			const matches = await api.brandLogoMatches(q.id, BP_MATCHES_PER_QUERY);
+			for (const m of matches) consider(m.domain, m.matched_at);
+			return matches.length;
 		});
 	}
 
 	if (calls > 0 && errors.length === calls) throw new Error(`every Brand Protection match read failed: ${errors.join("; ")}`);
-	return { hosts: [...hosts].slice(0, BP_MAX_LEADS), read, missing: [...tags].filter((t) => !found.has(t)), errors, undated, distant };
+	return { hosts: [...hosts].slice(0, BP_MAX_LEADS), read, missing: [...tags].filter((t) => !found.has(t)), errors, undated, distant, truncated };
 }
 
 /**
