@@ -108,6 +108,9 @@
 		"PENDING_TTL_DAYS": "14",
 		// Referer host suffixes that are never treated as clones (search engines, social).
 		"REFERER_IGNORE": "google.com,bing.com,duckduckgo.com,yahoo.com,baidu.com,yandex.ru,yandex.com,ecosia.org,facebook.com,t.co,x.com,linkedin.com,reddit.com,slack.com",
+		// Tags of the Brand Protection queries (domain or logo) whose matches become clone leads.
+		// Other queries on the account (other brands, people) are ignored. Empty = intake off.
+		"BRAND_PROTECTION_TAGS": "honeypot-demo",
 		"URLSCAN_VISIBILITY": "Unlisted",
 		"INTEL_MAX_IPS_PER_CASE": "3",
 		// Evidence capture User-Agent. Empty = a current desktop Chrome UA (src/core/config.ts).
@@ -191,6 +194,7 @@
 				"FLAG_TTL_DAYS": "7",
 				"PENDING_TTL_DAYS": "14",
 				"REFERER_IGNORE": "google.com,bing.com,duckduckgo.com,yahoo.com,baidu.com,yandex.ru,yandex.com,ecosia.org,facebook.com,t.co,x.com,linkedin.com,reddit.com,slack.com",
+				"BRAND_PROTECTION_TAGS": "honeypot-demo",
 				"URLSCAN_VISIBILITY": "Unlisted",
 				"INTEL_MAX_IPS_PER_CASE": "3",
 				"CAPTURE_USER_AGENT": "",

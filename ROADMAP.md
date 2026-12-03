@@ -2,6 +2,7 @@
 
 This file has these parts:
 - **[What's next](#whats-next-2026-11-27)**: the priority order, in one list
+- **[Brand Protection intake (2026-12-03)](#brand-protection-intake-2026-12-03)**: a query deleted in the dashboard kept posting leads; the intake now reads the v2 API and only tagged queries
 - **[Third review (2026-11-27)](#third-review-2026-11-27)**: three bugs fixed, and six open findings with a fix for each
 - **[Enterprise readiness review (2026-11-27)](#enterprise-readiness-review-2026-11-27)**: whether this scales to high-traffic Enterprise sites (token key rotation included), and what has to be built first
 - **[Second code review (2026-11-25)](#second-code-review-2026-11-25)**: bugs found in a second full review, all fixed, plus the open items from the first review that were closed with them (and the [follow-up of 2026-11-26](#follow-up-2026-11-26))
@@ -15,11 +16,40 @@ Nothing under "Ideas" is built yet.
 ## What's next (2026-11-27)
 
 1. ✅ **C1–C3**, fixed in this review: an origin's `no-store` is kept, HEAD and 304 responses mint no token, and the expired-flag purge keeps up with a large crawl.
+   ✅ **[Brand Protection intake](#brand-protection-intake-2026-12-03)** (2026-12-03): v2 API, tagged queries only.
 2. **Scale blockers for large sites:** [E3](#e3-take-d1-off-the-hot-path) (no D1 read per request) and [E6](#e6-trap-flags-from-analytics-engine-not-d1) (no D1 write per trap hit).
 3. **Key volume:** [E1](#e1-volume-free-sealing-token-version-3) (token version 3 with per-day subkeys) and [E2](#e2-staged-key-promotion) (staged key promotion).
 4. **Cost and operations:** [E5](#e5-invoke-the-worker-for-html-only) (Worker on HTML only) and [E4](#e4-split-the-edge-worker-from-the-control-plane) (separate edge and control Workers).
 5. **Open findings C4–C9** below.
 6. **Earlier open items:** [B11](#live-test-findings-and-scraper-bypasses-2026-11-25) IPv6 `/64` flags, B4 Browser Run capture, B5 a second discovery channel, risk-scored enforcement, the audit log, and an `env.staging` (L13).
+
+## Brand Protection intake (2026-12-03)
+
+**Finding.** A Brand Protection query deleted in the dashboard (a third-party brand, unrelated to the demo) kept posting `brand_protection` leads to Discord every day.
+- **Root cause:** the daily intake read the legacy v1 endpoints (`/brand-protection/{queries,matches,logos,logo-matches}`). The dashboard now runs on the v2 API (`/cloudforce-one/v2/brand-protection/*`), and the two stores have diverged. v1 still listed the deleted query, with fresh matches. It also held an older copy of another query: a fuzzy pattern (edit distance 2) with hundreds of matches that the v2 version doesn't have.
+- **Also wrong:**
+  - Every query on the account fed leads, including logo and name queries for other brands and people.
+  - A match without a date counted as recent, so it could be posted again after its lead was purged.
+  - One failing call (v1 `logo-matches` answered 504) lost every host of the run.
+  - Matches dismissed in the dashboard still became leads.
+
+**Fix** (`src/workflows/brand.ts`, `src/integrations/cloudflare/api.ts`):
+- The intake reads v2 only, which needs **Cloudforce One Read** on `CF_API_TOKEN`; without it, the step reports `skipped`.
+- Only queries whose tag is in the new `BRAND_PROTECTION_TAGS` var count (the demo: `honeypot-demo`, with the zone's name as its patterns).
+- Matches must be undismissed and dated within the last 2 days, and our own hosts and their parent domains are skipped.
+- A domain match must be close to its query: the name contains one of its patterns, or the edit distance is at most 2. The demo query's first look-back returned 17 unrelated domains that shared only "demo" or "automatic" (edit distances 4 to 15). Brand Protection rated all of them high quality and AI-confirmed, so its own filters don't help.
+- Each query's one call reads 100 matches, not 25: the filter runs after the read, and by the first live run the query had 33 noise matches that a 25-match read would have stopped at. A full page shows up in the summary's `truncated`.
+- Each query is read on its own: one failing query is reported in the summary, and the others still count.
+- `test/brand.test.ts` serves a fake account whose v1 store still has the deleted query. Its end-to-end test fails on the old code, which posted that query's match, and each guard above has a mutation that turns a test red.
+
+**Account clean-up (demo):**
+- The stale v1 query was deleted, since the dashboard can't reach it.
+- The `honeypot-demo` domain query was created (no automatic URL scans).
+- Three pending look-alike leads were dismissed.
+
+**Open:**
+- Show which query matched in the lead message (the v2 match carries `query_id`; it needs a lead column).
+- Make the edit-distance limit (2) a setting if a brand needs a looser or stricter match.
 
 ## Third review (2026-11-27)
 
@@ -439,7 +469,7 @@ It touches every enforcement path, so it needs its own change with tests for eac
 - **Browser-based capture.** Capture with [Browser Run](https://developers.cloudflare.com/browser-run/) for JavaScript-rendered clones, and to avoid the `CF-Worker` fingerprint.
 - **Long-term archive.** For forensic retention beyond Analytics Engine's 3 months, stream decoded and enriched records to R2 ([Basin Pipelines](https://developers.cloudflare.com/basin-pipelines/) or [Logpush](https://developers.cloudflare.com/logs/logpush/)) with [bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/).
 - **Abuse report follow-up.** Poll [`GET /abuse-reports/submitted/{id}`](https://developers.cloudflare.com/api/resources/abuse_reports/methods/get/) and post status changes to the approval channel.
-- **Cloudforce One Brand Protection (v2).** Domain and logo match APIs with quality filters ([Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/), [Cloudforce One](https://developers.cloudflare.com/security-center/cloudforce-one/)), plus **draft** takedown notices and letters generated from case reports (sent by a human).
+- **Cloudforce One Brand Protection (v2).** 🟡 Lead intake reads the v2 domain and logo matches since 2026-12-03 ([above](#brand-protection-intake-2026-12-03)). Still open: its quality filters, and **draft** takedown notices and letters generated from case reports, sent by a human ([Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/), [Cloudforce One](https://developers.cloudflare.com/security-center/cloudforce-one/)).
 - **Signed evidence manifests.** Sign `report.json` (hashes of every artifact) so the bundle's integrity can be checked later.
 
 ### Scale
