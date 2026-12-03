@@ -37,6 +37,7 @@ Nothing under "Ideas" is built yet.
 - The intake reads v2 only, which needs **Cloudforce One Read** on `CF_API_TOKEN`; without it, the step reports `skipped`.
 - Only queries whose tag is in the new `BRAND_PROTECTION_TAGS` var count (the demo: `honeypot-demo`, with the zone's name as its patterns).
 - Matches must be undismissed and dated within the last 2 days, and our own hosts and their parent domains are skipped.
+- A domain match must be close to its query: the name contains one of its patterns, or the edit distance is at most 2. The demo query's first look-back returned 17 unrelated domains that shared only "demo" or "automatic" (edit distances 4 to 15). Brand Protection rated all of them high quality and AI-confirmed, so its own filters don't help.
 - Each query is read on its own: one failing query is reported in the summary, and the others still count.
 - `test/brand.test.ts` serves a fake account whose v1 store still has the deleted query. Its end-to-end test fails on the old code, which posted that query's match, and each guard above has a mutation that turns a test red.
 
@@ -47,7 +48,7 @@ Nothing under "Ideas" is built yet.
 
 **Open:**
 - Show which query matched in the lead message (the v2 match carries `query_id`; it needs a lead column).
-- Filter on v2's `quality` or `match_category` if lookback matches stay noisy (the first `honeypot-demo` lookback found only unrelated `*-demo` domains).
+- Make the edit-distance limit (2) a setting if a brand needs a looser or stricter match.
 
 ## Third review (2026-11-27)
 

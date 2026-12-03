@@ -75,6 +75,8 @@ export interface BrandDomainMatch {
 	first_seen?: string | null;
 	dismissed?: boolean;
 	quality?: string;
+	/** Edits between the domain and the closest pattern (null for some match categories). */
+	edit_distance?: number | null;
 	[key: string]: unknown;
 }
 

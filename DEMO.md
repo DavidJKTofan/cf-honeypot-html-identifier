@@ -24,7 +24,7 @@ Do this the day before; a rehearsal takes about 30 minutes.
    - **Discord approvals**, with you in `DISCORD_APPROVER_IDS` ([setup](src/notify/discord/README.md));
    - **Cloudflare Access** on `/__hp/*`, with your identity in the people policy and the service token in `.env` ([setup](src/admin/README.md#cloudflare-access));
    - the **WAF block rule** and `honeypot_blocked` list, if you want to show Block;
-   - optionally, a [Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/) domain query tagged `honeypot-demo` (the `BRAND_PROTECTION_TAGS` default) with your zone's name as the pattern, and Cloudforce One Read on `CF_API_TOKEN`. Its look-alike matches arrive as leads after the daily maintenance run. Dismiss unrelated matches in the dashboard; the honeypot then skips them too.
+   - optionally, a [Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/) domain query tagged `honeypot-demo` (the `BRAND_PROTECTION_TAGS` default) with your zone's name as the pattern, and Cloudforce One Read on `CF_API_TOKEN`. Its look-alike matches arrive as leads after the daily maintenance run, but only those that contain the zone's name or are at most 2 edits from it. Brand Protection also lists domains that merely share a word such as "demo"; the honeypot leaves those out, and it skips any match you dismiss in the dashboard.
 2. **Check the tooling.** Both commands should succeed:
    ```bash
    npm run hp -- whoami

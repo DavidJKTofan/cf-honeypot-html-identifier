@@ -10,6 +10,12 @@
  *   A match without a readable date is skipped: counting it as recent would post it again on
  *   every run once its lead had been purged.
  * - Matches dismissed in the dashboard are not requested (domain queries; `dismissed` is checked too).
+ * - A domain match must be close to its query: the domain contains one of the query's patterns
+ *   (letters and digits only, so `automatic-demo` matches `automaticdemo-shop`), or Brand
+ *   Protection's edit distance is at most BP_MAX_EDIT_DISTANCE (a typo or homoglyph). Its fuzzy
+ *   matching also returns any domain with a common word of the pattern in it (`*-demo.pages.dev`
+ *   for `automatic-demo`), all rated high quality. Logo matches are left to the query's
+ *   similarity threshold.
  * - Our own hosts are skipped: a canonical host, or a parent domain of one (a query for the
  *   site's own name matches the site's own apex).
  * - One call per tagged query. A failing query is reported in `errors` and the others still
@@ -26,6 +32,8 @@ import { CfApiError, cfApi, type CfApi, type CfApiOptions } from "../integration
 export const BP_RECENT_DAYS = 2;
 /** Hard cap on Brand Protection leads per run, and on the matches read per query. */
 export const BP_MAX_LEADS = 25;
+/** A domain match that doesn't contain a pattern must be at most this many edits away from one. */
+export const BP_MAX_EDIT_DISTANCE = 2;
 
 export const BP_SKIPPED_NO_TAGS = "skipped: BRAND_PROTECTION_TAGS not set";
 export const BP_SKIPPED_NO_TOKEN = "skipped: CF_API_TOKEN not configured";
@@ -44,6 +52,8 @@ export interface BrandIntake {
 	errors: string[];
 	/** Matches skipped because they carried no readable date. */
 	undated: number;
+	/** Domain matches skipped as not close to their query (no pattern in the name, edit distance > 2). */
+	distant: number;
 }
 
 /**
@@ -67,6 +77,19 @@ export function normalizeHost(value: unknown): string | null {
 	return h;
 }
 
+/** Letters and digits only: `Automatic-Demo.com` → `automaticdemocom`. */
+const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * Close enough to be a look-alike of this query: the host contains one of its patterns, or the
+ * API's edit distance is small. A query without readable patterns relies on the distance alone.
+ */
+export function isCloseMatch(host: string, patterns: readonly string[], editDistance: unknown): boolean {
+	const name = compact(host);
+	if (patterns.some((p) => p.length >= 3 && name.includes(p))) return true;
+	return typeof editDistance === "number" && Number.isFinite(editDistance) && editDistance >= 0 && editDistance <= BP_MAX_EDIT_DISTANCE;
+}
+
 const accessDenied = (err: unknown) => err instanceof CfApiError && (err.status === 401 || err.status === 403);
 
 /** The hosts of recent, undismissed matches of the tagged queries. */
@@ -78,11 +101,16 @@ export async function collectBrandHosts(api: CfApi, cfg: Config, now: number): P
 	const read: string[] = [];
 	const errors: string[] = [];
 	let undated = 0;
+	let distant = 0;
 	let calls = 0;
 
-	const consider = (domain: unknown, when: unknown) => {
+	const consider = (domain: unknown, when: unknown, close: (host: string) => boolean = () => true) => {
 		const host = normalizeHost(domain);
 		if (!host || isOwnHost(cfg, host)) return;
+		if (!close(host)) {
+			distant++;
+			return;
+		}
 		const t = parseApiTime(when);
 		if (t === null) undated++;
 		else if (t >= since) hosts.add(host);
@@ -103,8 +131,11 @@ export async function collectBrandHosts(api: CfApi, cfg: Config, now: number): P
 		const tag = String(q.query_tag ?? "").trim().toLowerCase();
 		if (!tags.has(tag)) continue;
 		found.add(tag);
+		const patterns = (q.parameters?.string_matches ?? []).map((s) => compact(String(s?.pattern ?? "")));
 		await readQuery(`domain:${tag}`, async () => {
-			for (const m of await api.brandDomainMatches(q.query_id, BP_MAX_LEADS)) if (m.dismissed !== true) consider(m.domain, m.first_seen);
+			for (const m of await api.brandDomainMatches(q.query_id, BP_MAX_LEADS)) {
+				if (m.dismissed !== true) consider(m.domain, m.first_seen, (host) => isCloseMatch(host, patterns, m.edit_distance));
+			}
 		});
 	}
 	for (const q of await api.brandLogoQueries()) {
@@ -117,7 +148,7 @@ export async function collectBrandHosts(api: CfApi, cfg: Config, now: number): P
 	}
 
 	if (calls > 0 && errors.length === calls) throw new Error(`every Brand Protection match read failed: ${errors.join("; ")}`);
-	return { hosts: [...hosts].slice(0, BP_MAX_LEADS), read, missing: [...tags].filter((t) => !found.has(t)), errors, undated };
+	return { hosts: [...hosts].slice(0, BP_MAX_LEADS), read, missing: [...tags].filter((t) => !found.has(t)), errors, undated, distant };
 }
 
 /**
