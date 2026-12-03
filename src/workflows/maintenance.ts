@@ -7,14 +7,14 @@
  *   · reconcile the WAF list with active block flags (safety net)
  *   · purge stale leads
  *   · foreign-Referer hosts (WAE) → pending leads (one step per host)
- *   · Brand Protection string/logo matches → pending leads (recent only, capped, one step per host)
+ *   · Brand Protection matches of the tagged queries → pending leads (brand.ts: v2 API, recent only,
+ *     capped, one step per host)
  *   · pending-flag digest (an IP that is also in an open case says so: decide it there)
  *
  * It never enforces anything new: it only creates PENDING leads for a human, and the
  * reconcile step only re-applies blocks a human already approved.
  */
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { cfApi, type BrandMatch } from "../integrations/cloudflare/api";
 import { isCanonicalHost, loadConfig } from "../core/config";
 import { reconcileWafList, removeBlocksFromWafDetailed, type WafRemoval } from "../approvals/enforce";
 import { pendingFlagDigest } from "../approvals/digest";
@@ -31,12 +31,9 @@ import {
 	STALE_DELETE_CHUNK,
 } from "../storage/d1";
 import { errorMessage, hostMatchesSuffix, log, nowSec } from "../core/util";
+import { findBrandHosts, type BrandIntake } from "./brand";
 
 const DAY = 86_400;
-/** Only Brand Protection matches first seen this recently become leads. */
-const BP_RECENT_DAYS = 2;
-/** Hard cap on Brand Protection leads per run (one string query can have hundreds of matches). */
-const BP_MAX_LEADS = 25;
 /** Hard cap on foreign-Referer leads per run. */
 const REFERER_MAX_LEADS = 50;
 /** Expired active blocks handled per run (each needs a WAF list lookup); the rest wait for the next run. */
@@ -49,21 +46,6 @@ const EXPIRE_BATCH = 1000;
 const STALE_DELETE_MAX_STEPS = 100;
 /** Bulk operations can queue behind each other; Workflow steps can afford to wait. */
 const STEP_POLL_MS = 60_000;
-
-function matchHost(m: BrandMatch): string | null {
-	if (typeof m.domain === "string" && m.domain) return m.domain.toLowerCase();
-	const u = typeof m.url === "string" ? m.url : null;
-	try {
-		return u ? new URL(u).hostname.toLowerCase() : null;
-	} catch {
-		return null;
-	}
-}
-
-function isRecent(m: BrandMatch, since: number): boolean {
-	const t = typeof m.first_seen === "string" ? Date.parse(m.first_seen) : Number.NaN;
-	return Number.isFinite(t) ? t / 1000 >= since : true;
-}
 
 /** Step names must be unique and at most 256 characters; the index keeps them unique. */
 const leadStepName = (kind: string, i: number, host: string) => `${kind} lead #${i + 1}: ${host}`.slice(0, 256);
@@ -154,34 +136,17 @@ export class MaintenanceWorkflow extends WorkflowEntrypoint<Env, unknown> {
 			if (ok) hotlinkLeads++;
 		}
 
-		// 6. Brand Protection → leads: one step finds the hosts, then one step per host.
-		const brandHosts = await step
-			.do("find brand protection hosts", { retries: { limit: 2, delay: "30 seconds", backoff: "exponential" } }, async (): Promise<string[] | string> => {
-				const api = cfApi(env);
-				if (!api) return "skipped: CF_API_TOKEN not configured";
-				const since = nowSec() - BP_RECENT_DAYS * DAY;
-				const hosts = new Set<string>();
-				const collect = (matches: BrandMatch[]) => {
-					for (const m of matches) {
-						const host = matchHost(m);
-						if (host && isRecent(m, since) && !isCanonicalHost(cfg, host)) hosts.add(host);
-					}
-				};
-				for (const q of await api.brandQueries()) {
-					if (hosts.size >= BP_MAX_LEADS) break;
-					collect(await api.brandMatches(q.query_id, BP_MAX_LEADS));
-				}
-				for (const logo of await api.brandLogos()) {
-					if (hosts.size >= BP_MAX_LEADS) break;
-					collect(await api.brandLogoMatches(logo.id, BP_MAX_LEADS));
-				}
-				return [...hosts].slice(0, BP_MAX_LEADS);
-			})
+		// 6. Brand Protection → leads (brand.ts): one step reads the tagged queries' recent matches,
+		//    then one step per host. A skip or a failure is recorded in the summary, never fatal.
+		const brand = await step
+			.do("find brand protection hosts", { retries: { limit: 2, delay: "30 seconds", backoff: "exponential" } }, async (): Promise<BrandIntake | string> =>
+				findBrandHosts(env, cfg, nowSec()),
+			)
 			.catch((err: unknown) => `error: ${errorMessage(err)}`);
-		let brandLeads: number | string = typeof brandHosts === "string" ? brandHosts : 0;
-		if (Array.isArray(brandHosts)) {
+		let brandLeads: number | string = typeof brand === "string" ? brand : 0;
+		if (typeof brand !== "string") {
 			let n = 0;
-			for (const [i, host] of brandHosts.entries()) {
+			for (const [i, host] of brand.hosts.entries()) {
 				const ok = await step
 					.do(leadStepName("brand", i, host), { retries: { limit: 2, delay: "10 seconds", backoff: "exponential" } }, async () => {
 						await recordLead(env, cfg, { host, sampleUrl: `https://${host}/`, source: "brand_protection", tokenRay: null });
@@ -215,6 +180,7 @@ export class MaintenanceWorkflow extends WorkflowEntrypoint<Env, unknown> {
 			staleLeads,
 			hotlinkLeads,
 			brandLeads,
+			brandProtection: typeof brand === "string" ? null : { read: brand.read, missing: brand.missing, errors: brand.errors, undated: brand.undated },
 			flagDigest,
 		};
 		log("info", "maintenance complete", summary);

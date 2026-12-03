@@ -314,7 +314,7 @@ Availability and limits depend on your plan. Check [Cloudflare plans](https://ww
 | [WAF custom rules](https://developers.cloudflare.com/waf/custom-rules/) and [IP lists](https://developers.cloudflare.com/waf/tools/lists/custom-lists/) | The `honeypot_blocked` list and one block rule enforce approved blocks at the edge, before the Worker. Without them, the Worker answers `403` itself |
 | [Threat Intel APIs](https://developers.cloudflare.com/security-center/intel-apis/) | WHOIS, domain and IP intel in the case report |
 | [URL Scanner](https://developers.cloudflare.com/radar/investigate/url-scanner/) | Unlisted scan, screenshot and hosting details of the copy |
-| [Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/) | Daily intake of look-alike domains as pending leads |
+| [Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/) | Daily intake of look-alike domains as pending leads, from the queries tagged in `BRAND_PROTECTION_TAGS` |
 | [Abuse Reports API](https://developers.cloudflare.com/api/resources/abuse_reports/methods/create/) | Submits the drafted report after a human click. Off by default (`ABUSE_REPORTS="draft"`) |
 | [1.1.1.1 DNS over HTTPS](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/) | Checks whether a copy resolves to Cloudflare (then the right channel is an abuse report). No setup |
 | [Cloudflare IP ranges API](https://developers.cloudflare.com/api/resources/ips/methods/list/) | Cloudflare's own ranges are never flagged or blocked. No setup; a bundled snapshot is the fallback |
@@ -429,7 +429,7 @@ It fails if the deployed code is older than the last commit on `main` that chang
 
 ### Optional: Cloudflare API integrations and WAF blocking
 
-To turn on WAF List sync, URL Scanner, Threat Intel and Brand Protection intake, [create a scoped API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with **Account Filter Lists Edit, Intel Read, URL Scanner Edit**, then:
+To turn on WAF List sync, URL Scanner, Threat Intel and Brand Protection intake, [create a scoped API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) with **Account Filter Lists Edit, Intel Read, URL Scanner Edit** and, for Brand Protection, **Cloudforce One Read**, then:
 
 ```bash
 npx wrangler secret put CF_API_TOKEN --env=""
@@ -547,6 +547,7 @@ The CLI reads the service token from `.env` (`HP_ACCESS_CLIENT_ID`, `HP_ACCESS_C
 | `TARPIT_MS` | `5000` | delay before a decoy is served (wall time, not billed CPU) |
 | `FLAG_TTL_DAYS` · `PENDING_TTL_DAYS` | `7` · `14` | how long active flags last, and how long unapproved leads and flags are kept |
 | `REFERER_IGNORE` | search engines and social sites | hosts never treated as clones (Translate, Wayback and Google cache are built in) |
+| `BRAND_PROTECTION_TAGS` | `honeypot-demo` | tags of the [Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/) queries (domain or logo) whose matches become leads. Other queries on the account are ignored; empty turns the intake off ([lead sources](src/approvals/README.md#lead-sources)) |
 | `URLSCAN_VISIBILITY` · `INTEL_MAX_IPS_PER_CASE` | `Unlisted` · `3` | integrations (`ACCOUNT_ID` and `WAF_LIST_ID` are **secrets**) |
 | `CAPTURE_USER_AGENT` | empty = a desktop Chrome UA | User-Agent of the evidence capture and of `decode <url>`. Never use a self-identifying UA: clones serve a clean page to it ([workflows](src/workflows/README.md)) |
 | `NOTIFY_CHANNEL` · `DISCORD_INTERACTIONS_PATH` · `DISCORD_API_BASE` | `discord` · `/integrations/discord/interactions` · `https://discord.com/api/v10` | approval channel ([notify README](src/notify/README.md)). Discord IDs are **secrets**. Tests point `DISCORD_API_BASE` at an unreachable address |

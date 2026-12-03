@@ -14,7 +14,8 @@ ADMIN_TOKEN="long-random-admin-bearer-token"
 
 # Optional: scoped Cloudflare API token enabling WAF List sync, Intel, URL Scanner
 # and Brand Protection intake. Permissions: Account Filter Lists Edit, Intel Read,
-# URL Scanner Edit. Without it, those Workflow steps report "skipped".
+# URL Scanner Edit, Cloudforce One Read (Brand Protection v2). Without it, those
+# Workflow steps report "skipped".
 # CF_API_TOKEN=""
 
 # --- Account-specific IDs (secrets so they never appear in the public repo) ---

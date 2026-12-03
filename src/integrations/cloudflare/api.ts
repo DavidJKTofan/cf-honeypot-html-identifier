@@ -4,7 +4,7 @@
  * (Best practice is "bindings, not REST"; these are the exceptions.)
  *
  * Requires the optional CF_API_TOKEN secret, scoped to:
- *   Account Filter Lists Edit · Intel Read · URL Scanner Edit
+ *   Account Filter Lists Edit · Intel Read · URL Scanner Edit · Cloudforce One Read (Brand Protection v2)
  *   (plus Trust and Safety Write to submit abuse reports, which also lets it list them)
  * Without it, cfApi() returns null and callers mark their step "skipped".
  *
@@ -60,19 +60,37 @@ export interface SubmittedAbuseReport {
 	type?: string;
 }
 
-export interface BrandQuery {
+/** A saved Brand Protection domain (string) query, v2. */
+export interface BrandDomainQuery {
 	query_id: number;
-	query_tag?: string;
+	query_tag: string;
+	scan?: boolean;
+	parameters?: { string_matches?: { pattern: string }[] } | null;
 }
 
-export interface BrandLogo {
+/** One domain that matched a domain query (single-query request, so `dismissed` is present). */
+export interface BrandDomainMatch {
+	domain?: string | null;
+	/** When the domain was matched. */
+	first_seen?: string | null;
+	dismissed?: boolean;
+	quality?: string;
+	[key: string]: unknown;
+}
+
+/** A saved Brand Protection logo query, v2. */
+export interface BrandLogoQuery {
 	id: number;
-	tag?: string;
+	tag: string;
+	similarity_threshold?: number;
 }
 
-export interface BrandMatch {
-	domain?: string;
-	first_seen?: string;
+/** A page whose image matched a logo query. */
+export interface BrandLogoMatch {
+	domain?: string | null;
+	/** When the match was recorded, e.g. "2026-12-03 04:14:10" (UTC, no zone). */
+	matched_at?: string | null;
+	similarity_score?: number;
 	[key: string]: unknown;
 }
 
@@ -341,27 +359,37 @@ export class CfApi {
 		return { reports: env?.result?.reports ?? [], page, totalPages: typeof totalPages === "number" ? totalPages : null };
 	}
 
-	// ------------------------------------------------------------ Brand Protection
-	brandQueries(): Promise<BrandQuery[]> {
-		return this.request("GET", "/brand-protection/queries");
+	// ------------------------------------------------------------ Brand Protection (v2, Cloudforce One Read)
+	// The dashboard runs on these endpoints. The legacy `/brand-protection/*` (v1) store has
+	// diverged from it: it still lists queries deleted in the dashboard, so it is never read.
+	// Endpoints: `/accounts/{id}/cloudforce-one/v2/brand-protection/{domain,logo}/{queries,matches}`.
+	// https://developers.cloudflare.com/security-center/brand-protection/
+
+	/** Every saved domain query (no paging parameters = the whole list). */
+	async brandDomainQueries(): Promise<BrandDomainQuery[]> {
+		const r = await this.request<BrandDomainQuery[] | null>("GET", "/cloudforce-one/v2/brand-protection/domain/queries");
+		return Array.isArray(r) ? r : [];
 	}
 
-	async brandMatches(queryId: number, limit: number): Promise<BrandMatch[]> {
-		const r = await this.request<{ matches?: BrandMatch[] }>("GET", "/brand-protection/matches", {
-			query: { id: queryId, limit, offset: 0 },
+	/** The newest matches of one domain query, without the ones dismissed in the dashboard. */
+	async brandDomainMatches(queryId: number, limit: number): Promise<BrandDomainMatch[]> {
+		const r = await this.request<{ matches?: BrandDomainMatch[] } | null>("GET", "/cloudforce-one/v2/brand-protection/domain/matches", {
+			query: { query_id: String(queryId), limit, offset: 0, include_dismissed: "false", orderBy: "first_seen", order: "desc" },
 		});
-		return r.matches ?? [];
+		return r?.matches ?? [];
 	}
 
-	brandLogos(): Promise<BrandLogo[]> {
-		return this.request("GET", "/brand-protection/logos");
+	async brandLogoQueries(): Promise<BrandLogoQuery[]> {
+		const r = await this.request<BrandLogoQuery[] | null>("GET", "/cloudforce-one/v2/brand-protection/logo/queries");
+		return Array.isArray(r) ? r : [];
 	}
 
-	async brandLogoMatches(logoId: number, limit: number): Promise<BrandMatch[]> {
-		const r = await this.request<{ matches?: BrandMatch[] }>("GET", "/brand-protection/logo-matches", {
-			query: { logo_id: logoId, limit, offset: 0 },
+	/** The newest matches of one logo query. */
+	async brandLogoMatches(queryId: number, limit: number): Promise<BrandLogoMatch[]> {
+		const r = await this.request<{ matches?: BrandLogoMatch[] } | null>("GET", "/cloudforce-one/v2/brand-protection/logo/matches", {
+			query: { query_id: String(queryId), limit, offset: 0, orderBy: "matchedAt", order: "desc" },
 		});
-		return r.matches ?? [];
+		return r?.matches ?? [];
 	}
 }
 

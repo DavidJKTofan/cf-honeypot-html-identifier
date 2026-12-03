@@ -17,7 +17,8 @@ npx wrangler secret put CF_API_TOKEN --env=""
 | Feature | Permission |
 |---|---|
 | [WAF List](https://developers.cloudflare.com/waf/tools/lists/lists-api/) sync | Account Filter Lists Edit |
-| [Threat Intel](https://developers.cloudflare.com/security-center/intel-apis/), [Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/) | Intel Read (shares the [2,500 calls/month](https://developers.cloudflare.com/security-center/intel-apis/limits/) Enterprise quota) |
+| [Threat Intel](https://developers.cloudflare.com/security-center/intel-apis/) | Intel Read (shares the [2,500 calls/month](https://developers.cloudflare.com/security-center/intel-apis/limits/) Enterprise quota with Brand Protection) |
+| [Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/) (v2: `/cloudforce-one/v2/brand-protection/{domain,logo}/{queries,matches}`) | Cloudforce One Read. The legacy `/brand-protection/*` endpoints also accept Intel Read, but they still list queries deleted in the dashboard, so the Worker never reads them |
 | [URL Scanner](https://developers.cloudflare.com/radar/investigate/url-scanner/) | URL Scanner Edit |
 | [Submit abuse reports](https://developers.cloudflare.com/api/resources/abuse_reports/methods/create/) | Trust and Safety Write. The account also needs the abuse-reports entitlement, which Enterprise has by default |
 | [List submitted abuse reports](https://developers.cloudflare.com/api/resources/abuse_reports/subresources/submitted/methods/list/) (stuck-claim reset) | Trust and Safety Read or Write |

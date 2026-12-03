@@ -46,7 +46,7 @@ Every folder has a README with setup, usage and references. Start at [`src/READM
 | `src/notify/` | `Notifier` interface and factory; `discord/` (REST client, messages, notifiers, Ed25519 verify, interactions endpoint) |
 | `src/admin/` | `router.ts` (auth and dispatch), `access.ts` (Access JWT verification), `openapi.yaml` (**the API contract**), `routes/*` (decode, leads, cases, flags, ops), `decode.ts` |
 | `src/integrations/cloudflare/` | `api.ts` (Lists, Intel, URL Scanner, Brand Protection, Abuse Reports), `ip-ranges.ts`, `abuse.ts` |
-| `src/workflows/` | `investigate.ts`, `maintenance.ts`, `report.ts`, `evidence.ts` (pure helpers: live-mirror detection, ingestion wait, decision targets), `types.ts` |
+| `src/workflows/` | `investigate.ts`, `maintenance.ts`, `brand.ts` (Brand Protection intake: tagged v2 queries → lead hosts), `report.ts`, `evidence.ts` (pure helpers: live-mirror detection, ingestion wait, decision targets), `types.ts` |
 | `migrations/` | `0001_init.sql`, `0002_notifications_abuse.sql`, `0003_approval_guards.sql` (one open case per host, purge index), `0004_lead_tokens.sql` (beacon token, scraper IP and re-open time on leads) |
 | `public/` | Fictional demo site (Static Assets, `run_worker_first: true`; `.assetsignore` keeps READMEs out) |
 | `scripts/` | `hp.mjs` (admin CLI), `doctor.mjs` (deploy drift check), `check-config.mjs` (`wrangler.jsonc` guard, part of lint), `check-ip-snapshot.mjs` |
@@ -153,7 +153,7 @@ Every version seals to 68 bytes (91 base64url characters). Version 2 packs count
 | WAF List bulk operation | `/accounts/{id}/rules/lists/bulk_operations/{operation_id}` (`pending`, `running`, `completed`, `failed`) | Account Filter Lists Edit |
 | Threat Intel | `/accounts/{id}/intel/{domain,whois,ip}` | Intel Read |
 | URL Scanner | `/accounts/{id}/urlscanner/v2/{scan,result/{id},screenshots/{id}.png}` | URL Scanner Edit |
-| Brand Protection | `/accounts/{id}/brand-protection/{queries,matches,logos,logo-matches}` | Intel Read |
+| Brand Protection (v2) | `/accounts/{id}/cloudforce-one/v2/brand-protection/{domain,logo}/{queries,matches}` (domain matches with `include_dismissed=false`) | Cloudforce One Read |
 | Abuse Reports (submit) | `POST /accounts/{id}/abuse-reports/{report_param}` (`report_param` = the report type, same as `act`) | Trust and Safety Write (plus the account entitlement) |
 | Abuse Reports (list submitted, stuck-claim reset) | `GET /accounts/{id}/abuse-reports/submitted` (`created_after`, `page`, `per_page` ≤ 200; `result.reports[]` with `id`, `cdate`, `domain`, `status`) | Trust and Safety Read or Write |
 | Cloudflare IP ranges | `GET https://api.cloudflare.com/client/v4/ips` (public; edge-cached 24 h; snapshot fallback) | none |
@@ -176,7 +176,8 @@ Intel and Brand Protection share the monthly Intel quota (2,500 calls on Enterpr
 - **A Worker secret holds at most 5 KB**, so a `TOKEN_KEYS` ring fits about 95 keys (about 8 years of monthly rotation); a Secrets Store secret holds 64 KB (all 256 IDs). `npm run token-keys` warns near the limit and refuses to upload past it.
 - **`secrets.required` limits local secrets.** Only the listed secrets load from `.dev.vars`, so the optional `CF_API_TOKEN` must be set remotely with `wrangler secret put`.
 - **The custom domain bypasses nothing.** `workers_dev: false` and `preview_urls: false` mean the zone's WAF and Bot Management always run first.
-- **Brand Protection is noisy.** One fuzzy string query can have hundreds of matches. Intake only takes matches first seen in the last 2 days, capped at 25 per run.
+- **Brand Protection is noisy.** One fuzzy string query can have hundreds of matches, and an account's queries often watch other brands and people. Intake reads only the queries tagged in `BRAND_PROTECTION_TAGS`, takes only undismissed matches first seen in the last 2 days (a match without a readable date is skipped, never treated as new), skips our own hosts and their parent domains, and caps leads at 25 per run.
+- **Two Brand Protection APIs, two stores.** The dashboard runs on the v2 API (`/cloudforce-one/v2/brand-protection/*`, Cloudforce One Read). The legacy v1 endpoints (`/brand-protection/*`, which also accept Intel Read) have diverged from it: on 2026-12-03 v1 still listed a query deleted in the dashboard, and its matches kept posting leads. Never read v1. The same query has different IDs in the two stores, and logo matches use `matched_at` (`YYYY-MM-DD HH:MM:SS`, UTC) where domain matches use `first_seen` (RFC 3339).
 - **URL Scanner v2 returns bare JSON.** Its own `result` field is the report URL, so `cfapi.ts` must not unwrap it as a `{ success, result }` envelope (`bare: true`).
 - **Threat Intel omits WHOIS for subdomains.** The Workflow retries on parent domains (at most 3 lookups). `*.workers.dev` hosts return no WHOIS record at all.
 - **Integration steps are best-effort.** URL Scanner and Intel failures are written into the report as `skipped: …` instead of failing the case.

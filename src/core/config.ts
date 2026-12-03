@@ -33,6 +33,11 @@ export interface Config {
 	flagTtlDays: number;
 	pendingTtlDays: number;
 	refererIgnore: string[];
+	/**
+	 * Tags (lowercase) of the Brand Protection queries, domain or logo, whose matches become
+	 * clone leads (BRAND_PROTECTION_TAGS). Other queries on the account are ignored; empty = intake off.
+	 */
+	brandProtectionTags: Set<string>;
 	accountId: string;
 	wafListId: string;
 	urlscanVisibility: "Unlisted" | "Public";
@@ -97,6 +102,7 @@ export function loadConfig(env: Env): Config {
 		flagTtlDays: int(env.FLAG_TTL_DAYS, 7, 1),
 		pendingTtlDays: int(env.PENDING_TTL_DAYS, 14, 1),
 		refererIgnore: [...BUILTIN_IGNORE, ...list(env.REFERER_IGNORE)],
+		brandProtectionTags: new Set(list(env.BRAND_PROTECTION_TAGS)),
 		accountId: (env.ACCOUNT_ID ?? "").trim(),
 		wafListId: (env.WAF_LIST_ID ?? "").trim(),
 		urlscanVisibility: env.URLSCAN_VISIBILITY === "Public" ? "Public" : "Unlisted",
@@ -136,4 +142,15 @@ export function accessConfig(teamDomain: string | undefined, aud: string | undef
 
 export function isCanonicalHost(cfg: Config, host: string): boolean {
 	return cfg.canonicalHosts.has(host.toLowerCase());
+}
+
+/**
+ * A canonical host, or a parent domain of one: with `honeypot.example.com` canonical,
+ * `example.com` is ours too. A Brand Protection query for the site's own name matches it.
+ */
+export function isOwnHost(cfg: Config, host: string): boolean {
+	const h = host.toLowerCase();
+	if (cfg.canonicalHosts.has(h)) return true;
+	for (const c of cfg.canonicalHosts) if (c.endsWith(`.${h}`)) return true;
+	return false;
 }
