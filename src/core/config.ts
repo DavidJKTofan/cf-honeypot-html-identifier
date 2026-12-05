@@ -10,7 +10,12 @@ export type AbuseAct = "abuse_dmca" | "abuse_phishing" | "abuse_general";
 const ALL_CARRIERS: readonly Carrier[] = ["meta", "trap", "beacon", "zw", "form"];
 
 /** Benign "foreign hosts" that legitimately render or reference your pages. */
-const BUILTIN_IGNORE = ["translate.goog", "archive.org", "archive.ph", "webcache.googleusercontent.com"];
+/**
+ * Foreign hosts that load or render our pages without being clones: Google Translate, the
+ * Wayback Machine, archive.today, Google cache, and the Cloudflare dashboard (it shows a site's
+ * favicon, loaded from the site with a `dash.cloudflare.com` Referer, whenever an operator opens it).
+ */
+const BUILTIN_IGNORE = ["translate.goog", "archive.org", "archive.ph", "webcache.googleusercontent.com", "dash.cloudflare.com"];
 
 /**
  * Default evidence-capture User-Agent: an ordinary desktop browser. A self-identifying UA
