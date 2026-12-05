@@ -546,7 +546,7 @@ The CLI reads the service token from `.env` (`HP_ACCESS_CLIENT_ID`, `HP_ACCESS_C
 | `TRAP_PATH` · `BEACON_PATH` · `BEACON_SCRIPT_PATH` · `ADMIN_PREFIX` | see `wrangler.jsonc` | public-looking paths |
 | `TARPIT_MS` | `5000` | delay before a decoy is served (wall time, not billed CPU) |
 | `FLAG_TTL_DAYS` · `PENDING_TTL_DAYS` | `7` · `14` | how long active flags last, and how long unapproved leads and flags are kept |
-| `REFERER_IGNORE` | search engines and social sites | hosts never treated as clones (Translate, Wayback and Google cache are built in) |
+| `REFERER_IGNORE` | search engines and social sites | hosts never treated as clones (Translate, Wayback, archive.today, Google cache and the Cloudflare dashboard are built in) |
 | `BRAND_PROTECTION_TAGS` | `honeypot-demo` | tags of the [Brand Protection](https://developers.cloudflare.com/security-center/brand-protection/) queries (domain or logo) whose matches become leads. Other queries on the account are ignored; empty turns the intake off ([lead sources](src/approvals/README.md#lead-sources)) |
 | `URLSCAN_VISIBILITY` · `INTEL_MAX_IPS_PER_CASE` | `Unlisted` · `3` | integrations (`ACCOUNT_ID` and `WAF_LIST_ID` are **secrets**) |
 | `CAPTURE_USER_AGENT` | empty = a desktop Chrome UA | User-Agent of the evidence capture and of `decode <url>`. Never use a self-identifying UA: clones serve a clean page to it ([workflows](src/workflows/README.md)) |

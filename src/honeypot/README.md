@@ -21,7 +21,7 @@ robots.txt [applies per host](https://developers.google.com/crawling/docs/robots
 npm run hp -- flags pending
 ```
 
-That lists the trap hits waiting for approval. A beacon fires only when a page runs on a host outside `CANONICAL_HOSTS`. Benign proxies (Google Translate, the Wayback Machine, archive.today, Google cache) and the hosts in `REFERER_IGNORE` are ignored.
+That lists the trap hits waiting for approval. A beacon fires only when a page runs on a host outside `CANONICAL_HOSTS`. Benign proxies (Google Translate, the Wayback Machine, archive.today, Google cache), the Cloudflare dashboard (`dash.cloudflare.com` loads the site's favicon) and the hosts in `REFERER_IGNORE` are ignored.
 
 ## Zone configuration notes
 

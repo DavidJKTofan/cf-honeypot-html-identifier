@@ -1,5 +1,5 @@
-import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { env, exports } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/core/config";
 import { collectSignals } from "../src/identity/fingerprint";
 import { noteForeignReferer } from "../src/honeypot/trap";
@@ -64,5 +64,43 @@ describe("foreign Referer → hotlink events", () => {
 			noteForeignReferer(fakeEnv, cfg, collectSignals(req({ referer, "sec-fetch-dest": "image" })), true);
 		}
 		expect(points).toHaveLength(0);
+	});
+});
+
+describe("foreign Referer → hotlink events, through the Worker", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	/** The request the Cloudflare dashboard's browser sends to show the site's favicon. */
+	const favicon = (referer: string) =>
+		exports.default.fetch("https://honeypot.automatic-demo.com/favicon.png", {
+			headers: { "cf-connecting-ip": "198.51.100.9", referer, "sec-fetch-dest": "image", "sec-fetch-mode": "no-cors", "sec-fetch-site": "cross-site" },
+		});
+
+	it("the Cloudflare dashboard showing the site's favicon is not a clone; a look-alike host still is", async () => {
+		const spy = vi.spyOn(env.EVENTS, "writeDataPoint");
+		const hotlinks = () => spy.mock.calls.filter(([p]) => p?.blobs?.[0] === "hotlink").map(([p]) => p?.blobs?.[18]);
+
+		// Positive control: the same load from a copied page is a hotlink event.
+		const control = await favicon("https://clone.example/");
+		expect(control.status).toBe(200);
+		await control.arrayBuffer();
+		expect(hotlinks()).toEqual(["clone.example"]);
+
+		// Seen live: the dashboard loads /favicon.png with this Referer. Zero Trust (one.dash) is a subdomain.
+		for (const referer of ["https://dash.cloudflare.com/", "https://dash.cloudflare.com/abc123/workers-and-pages", "https://one.dash.cloudflare.com/"]) {
+			const res = await favicon(referer);
+			expect(res.status).toBe(200);
+			await res.arrayBuffer();
+		}
+		expect(hotlinks()).toEqual(["clone.example"]);
+
+		// The ignore is a host suffix, not a substring: a clone can't hide behind a similar name.
+		for (const referer of ["https://dash-cloudflare.com/", "https://dash.cloudflare.com.clone.example/"]) {
+			const res = await favicon(referer);
+			await res.arrayBuffer();
+		}
+		expect(hotlinks()).toEqual(["clone.example", "dash-cloudflare.com", "dash.cloudflare.com.clone.example"]);
 	});
 });
