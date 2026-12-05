@@ -10,6 +10,13 @@ The same Worker:
 
 Live demo: `https://honeypot.automatic-demo.com` (fictional site). **Presenting this to a customer?** [DEMO.md](DEMO.md) is a step-by-step demo script with talking points, and [`demo/`](demo/README.md) has the scraper and clone kit.
 
+> [!TIP]
+> **Only need to know *that* your site was copied?** Thinkst's free [Canarytokens](https://canarytokens.org/) are a much simpler alternative, with no infrastructure to run:
+> - The [cloned website token](https://canarytokens.org/nest/create/cloned-website) is a JavaScript snippet for your pages. It alerts you when a page runs on a domain other than yours, with the copy's URL ([docs](https://docs.canarytokens.org/guide/cloned-web-token.html)).
+> - The [CSS cloned site token](https://canarytokens.org/nest/create/css-cloned-site) needs no JavaScript: it is a CSS background image whose host alerts you when the `Referer` isn't your domain. That makes it work on third-party login pages you can only style, a favorite target of adversary-in-the-middle phishing ([docs](https://docs.canarytokens.org/guide/css-cloned-site-token.html)).
+>
+> Both fire only when a copy keeps the snippet and someone views it. This project goes further. It says which request fetched the copied HTML (the scraper, not the copy's visitor), and finds copies through several channels. It also builds an evidence bundle and blocks at Cloudflare's edge after a human approves.
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/DavidJKTofan/cf-honeypot-html-identifier)
 
 > [!IMPORTANT]
