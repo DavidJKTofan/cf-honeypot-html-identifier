@@ -320,6 +320,9 @@ describe("Digest context", () => {
 		expect(sql.calls).toHaveLength(1);
 		const call = sql.calls[0]!;
 		expect(call.query).toMatch(/timestamp >= \$since/);
+		// The live SQL API answers 422 for MAX on a sampled dataset (found on the first deploy).
+		expect(call.query).not.toMatch(/\bMAX\(/i);
+		expect(call.query).toContain("argMax(timestamp, timestamp)");
 		expect(call.query).toMatch(/blob1 IN \('page', 'trap', 'decoy'\)/);
 		const params = call.params as Record<string, string>;
 		expect(Object.keys(params).sort()).toEqual(["ip0", "ip1", "since"]);

@@ -152,6 +152,9 @@ export function parseSqlTimestamp(value: unknown): number | null {
  * requesters' own IPs (flagged scrapers), never a clone visitor's: hotlink and beacon
  * events are scrubbed and excluded by type. Callers pass IPs exactly as stored in the
  * flag indicator (lowercased `CF-Connecting-IP`, the same value `writeEvent` puts in blob4).
+ *
+ * `argMax(timestamp, timestamp)`, not `MAX(timestamp)`: the SQL API rejects MAX on sampled
+ * datasets (422, "Use APPROX_MAX"), while WAE datasets keep argMax, which is exact.
  */
 export async function ipActivity(env: Env, ips: string[], sinceUnix: number): Promise<Map<string, IpActivity>> {
 	const unique = [...new Set(ips.map((ip) => ip.trim().toLowerCase()).filter(Boolean))].slice(0, MAX_ACTIVITY_IPS);
@@ -160,7 +163,7 @@ export async function ipActivity(env: Env, ips: string[], sinceUnix: number): Pr
 	const params: Record<string, string> = { since: new Date(sinceUnix * 1000).toISOString() };
 	unique.forEach((ip, i) => (params[`ip${i}`] = ip));
 	const result = await env.ANALYTICS_SQL.query<{ ip: string; type: string; n: number | string; last: string }>({
-		query: `SELECT blob4 AS ip, blob1 AS type, COUNT(*) AS n, MAX(timestamp) AS last
+		query: `SELECT blob4 AS ip, blob1 AS type, COUNT(*) AS n, argMax(timestamp, timestamp) AS last
 			FROM ${TABLE}
 			WHERE blob1 IN ('page', 'trap', 'decoy') AND blob4 IN (${unique.map((_, i) => `$ip${i}`).join(", ")}) AND timestamp >= $since
 			GROUP BY ip, type`,
