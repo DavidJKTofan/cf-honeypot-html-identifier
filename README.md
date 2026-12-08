@@ -432,7 +432,7 @@ Before a live test, check that production matches `main`:
 npm run doctor
 ```
 
-It fails if the deployed code is older than the last commit on `main` that changes what gets deployed (folder `README.md` files don't count, and neither do deployments made by `wrangler secret put`), if production was rolled back, or if the remote database has unapplied migrations.
+`npm run deploy` tags each Worker Version with its git commit, so doctor knows which code is live. It fails if that code differs from `main` in anything that gets deployed (folder `README.md` files don't count, and neither do deployments made by `wrangler secret put`), whether production is behind `main` or runs an unmerged branch. It also fails if production was rolled back, or if the remote database has unapplied migrations.
 
 ### Optional: Cloudflare API integrations and WAF blocking
 

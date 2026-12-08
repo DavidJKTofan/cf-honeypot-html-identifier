@@ -7,7 +7,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "wrangler dev --env dev",
-		"deploy": "npm run db:migrate:remote && wrangler deploy --env=\"\"",
+		"deploy": "npm run db:migrate:remote && node scripts/deploy.mjs",
 		"types": "wrangler types --strict-vars=false",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
