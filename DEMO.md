@@ -134,6 +134,9 @@ npm run hp -- decode demo/clone/site/index.html
 
 ![Discord: a new clone lead with Investigate and Dismiss](demo/screenshots/06-discord-lead.png)
 
+![Discord: a Brand Protection lead for a look-alike domain, marked as not proof of a copy](demo/screenshots/07-discord-lead-brand-protection.png)
+<sub>A Brand Protection lead says it's a look-alike, not proof of a copy: decode the sample URL before investigating. The look-alike domain is redacted.</sub>
+
 ### 5 · A person approves, Cloudflare builds the evidence (4 min)
 
 **Do:**
@@ -159,16 +162,16 @@ npm run hp -- decode demo/clone/site/index.html
 - The evidence is durable (R2, with a SHA-256 of the capture) and built by a Workflow that retries on its own.
 - Paid lookups (URL Scanner, Threat Intel) run only for approved leads that carry a valid token.
 
-![Discord: Investigate clicked, case started](demo/screenshots/07-discord-investigate-clicked.png)
-![The InvestigateWorkflow steps in the dashboard](demo/screenshots/08-workflow-steps.png)
-![Discord: case awaiting a decision, with attribution and buttons](demo/screenshots/09-discord-case.png)
+![Discord: Investigate clicked, case started](demo/screenshots/08-discord-investigate-clicked.png)
+![The InvestigateWorkflow steps in the dashboard](demo/screenshots/09-workflow-steps.png)
+![Discord: case awaiting a decision, with attribution and buttons](demo/screenshots/10-discord-case.png)
 <sub>Captured with an earlier version: the buttons now read **Decoy case IPs**, **Block case IPs (WAF)** and **Close case, no action**.</sub>
 
-![The evidence report](demo/screenshots/10-evidence-report.png)
+![The evidence report](demo/screenshots/11-evidence-report.png)
 <sub>Current reports also have an **Evidence** line (confirmed, or unconfirmed when only the beacon reported a token).</sub>
 
-![URL Scanner report of the clone (here its /live/ mirror)](demo/screenshots/11-url-scanner.png)
-![Abuse report draft (no personal data, never sent automatically)](demo/screenshots/12-abuse-draft.png)
+![URL Scanner report of the clone (here its /live/ mirror)](demo/screenshots/12-url-scanner.png)
+![Abuse report draft (no personal data, never sent automatically)](demo/screenshots/13-abuse-draft.png)
 <sub>Captured with an earlier version: drafts no longer pre-fill `agree` (or `signature`); both are added only when a person submits.</sub>
 
 ### 6 · Decide and enforce (3 min)
@@ -194,7 +197,7 @@ To show **Block** (only on a scraper network that you can afford to have blocked
 
 **Show:**
 - With Decoy, the scraper waits about 5 seconds and receives a believable fake catalog. Static files and everyone else are unaffected.
-- The digest lists trap flags, one row per IP, with **Decoy <ip>**, **Block <ip>** and **Reject**.
+- The digest lists the 5 most active trap flags, one row per IP, with **Decoy <ip>**, **Block <ip>** and **Reject**. Each row shows that IP's trap hits, page views and last request over the last 14 days, read from Analytics Engine when the digest is sent.
 - With Block, a `403` comes from the WAF before the Worker runs. Security Events shows the rule *Human-approved scraper IPs (list honeypot_blocked)*.
 
 **Why it matters:**
@@ -202,13 +205,13 @@ To show **Block** (only on a scraper network that you can afford to have blocked
 - **Blocks** are enforced at the edge by a WAF IP list, so they cost no Worker CPU. Both expire after 7 days by default.
 - **Never Cloudflare IPs or verified bots.** Shared IPs make blocking blunt, so a person decides, and decoys are the gentler default.
 
-![Discord: daily digest of pending trap flags, one row per IP](demo/screenshots/13-discord-digest.png)
-<sub>Captured with an earlier version: each row's Block button now names the IP too (**Block &lt;ip&gt;**).</sub>
+![Discord: daily digest of pending trap flags, one row per IP](demo/screenshots/14-discord-digest.png)
+<sub>Captured with an earlier version: each row's Block button now names the IP too (**Block &lt;ip&gt;**), and each row shows trap hits, page views and when the IP was last seen instead of a single hit count.</sub>
 
-![The WAF custom rule that enforces approved blocks at the edge](demo/screenshots/14-waf-block-rule.png)
+![The WAF custom rule that enforces approved blocks at the edge](demo/screenshots/15-waf-block-rule.png)
 <sub>The recommended expression also ends with `and not cf.client.bot`, so verified bots are never blocked even if an IP is listed. The demo zone gets the same effect from an earlier rule that skips verified bots.</sub>
 
-![Security Events: a request blocked by the honeypot_blocked rule](demo/screenshots/15-security-events.png)
+![Security Events: a request blocked by the honeypot_blocked rule](demo/screenshots/16-security-events.png)
 
 ### 7 · Optional deep dives (5–10 min)
 
@@ -226,11 +229,11 @@ Pick what the audience cares about.
   - A daily maintenance Workflow expires flags and reconciles the WAF list.
 - **Under the hood.** The [request-phases diagram](README.md#where-each-request-is-handled) shows the WAF, then Access, then the Worker, and the [end-to-end sequence](README.md#a-scraped-page-end-to-end).
 
-![Discord: unconfirmed copy (beacon only), from the scraper's Worker (Cloudflare IP: report, don't block)](demo/screenshots/16-discord-unconfirmed-case.png)
+![Discord: unconfirmed copy (beacon only), from the scraper's Worker (Cloudflare IP: report, don't block)](demo/screenshots/17-discord-unconfirmed-case.png)
 <sub>Its "Hosting" line still mentioned an abuse draft; since then it says that no draft is written for beacon-only evidence.</sub>
 
-![The admin API in an OpenAPI viewer](demo/screenshots/17-openapi.png)
-![Zero Trust: the Access application and its policies](demo/screenshots/18-access-app.png)
+![The admin API in an OpenAPI viewer](demo/screenshots/18-openapi.png)
+![Zero Trust: the Access application and its policies](demo/screenshots/19-access-app.png)
 
 ### 8 · Limits and next steps (2 min)
 
@@ -301,17 +304,18 @@ The images live in [`demo/screenshots/`](demo/screenshots/README.md), numbered i
 | `04-whoami-browser.png` | 2 | `/__hp/whoami` after the login: `"auth": "access"` and the fingerprint |
 | `05-robots-txt.png` | 2 | `robots.txt` with `Disallow: /catalog/full-export` |
 | `06-discord-lead.png` | 4 | Discord **Clone lead** message with **Investigate** / **Dismiss** |
-| `07-discord-investigate-clicked.png` | 5 | The lead message after the click ("Investigation case-… started by …") |
-| `08-workflow-steps.png` | 5 | The `honeypot-investigate` instance's step history in the dashboard |
-| `09-discord-case.png` | 5 | Discord case message: attribution, "copy confirmed", decision buttons |
-| `10-evidence-report.png` | 5 | The evidence report (`report.md`) |
-| `11-url-scanner.png` | 5 | The URL Scanner report of the clone |
-| `12-abuse-draft.png` | 5 | `abuse-report-draft.json` |
-| `13-discord-digest.png` | 6 | Discord pending-flags digest, one row per IP |
-| `14-waf-block-rule.png` | 6 | The WAF custom rule on the `honeypot_blocked` list |
-| `15-security-events.png` | 6 | Security Events: a request blocked by that rule |
-| `16-discord-unconfirmed-case.png` | 7 | Discord **unconfirmed copy (beacon only)** case from the scraper's Worker |
-| `17-openapi.png` | 7 | `src/admin/openapi.yaml` in Swagger UI |
-| `18-access-app.png` | 7 | Zero Trust → Access → the admin application and its policies |
+| `07-discord-lead-brand-protection.png` | 4 | Discord **Clone lead** from Brand Protection ("not proof of a copy"), look-alike domain redacted |
+| `08-discord-investigate-clicked.png` | 5 | The lead message after the click ("Investigation case-… started by …") |
+| `09-workflow-steps.png` | 5 | The `honeypot-investigate` instance's step history in the dashboard |
+| `10-discord-case.png` | 5 | Discord case message: attribution, "copy confirmed", decision buttons |
+| `11-evidence-report.png` | 5 | The evidence report (`report.md`) |
+| `12-url-scanner.png` | 5 | The URL Scanner report of the clone |
+| `13-abuse-draft.png` | 5 | `abuse-report-draft.json` |
+| `14-discord-digest.png` | 6 | Discord pending-flags digest, one row per IP |
+| `15-waf-block-rule.png` | 6 | The WAF custom rule on the `honeypot_blocked` list |
+| `16-security-events.png` | 6 | Security Events: a request blocked by that rule |
+| `17-discord-unconfirmed-case.png` | 7 | Discord **unconfirmed copy (beacon only)** case from the scraper's Worker |
+| `18-openapi.png` | 7 | `src/admin/openapi.yaml` in Swagger UI |
+| `19-access-app.png` | 7 | Zero Trust → Access → the admin application and its policies |
 
 Not captured yet, and worth adding: the scraper run and offline decode (step 3), the clone in a browser (step 4), the decoy and the edge `403` seen by the scraper (step 6), and the live-proxy report and "Re-scraped clone" message (step 7).

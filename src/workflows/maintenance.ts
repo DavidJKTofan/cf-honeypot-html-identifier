@@ -161,12 +161,13 @@ export class MaintenanceWorkflow extends WorkflowEntrypoint<Env, unknown> {
 			brandLeads = n;
 		}
 
-		// One digest per run for trap flags (could be many): top 5 with per-flag buttons, each
-		// annotated when an open case already covers its IP.
+		// One digest per run for trap flags (could be many): the 5 most active (Analytics Engine
+		// counts read now, so each digest is current) with per-flag buttons, each annotated when
+		// an open case already covers its IP.
 		const flagDigest = await step.do("pending flags digest", async () => {
-			const { flags, total, inOpenCase } = await pendingFlagDigest(env.DB, 5);
+			const { flags, total, inOpenCase, activityWindowDays } = await pendingFlagDigest(env, cfg, 5);
 			if (total === 0) return "none pending";
-			const ref = await notifySafe(env, cfg, "flags", (n) => n.notifyFlags(flags, total), { rateLimit: false });
+			const ref = await notifySafe(env, cfg, "flags", (n) => n.notifyFlags(flags, total, activityWindowDays), { rateLimit: false });
 			const counts = `${total} pending${inOpenCase ? `, ${inOpenCase} also in an open case` : ""}`;
 			return ref ? `sent (${counts})` : `not sent (${counts}; notifier disabled?)`;
 		});

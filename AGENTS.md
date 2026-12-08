@@ -42,7 +42,7 @@ Every folder has a README with setup, usage and references. Start at [`src/READM
 | `src/identity/` | `fingerprint.ts` (trusted signals), `token.ts` (seal/open, `TOKEN_KEYS` key ring), `carriers.ts` (inject/scan), `zerowidth.ts` |
 | `src/honeypot/` | `trap.ts` (pending flag, decoy, tarpit, robots, hotlinks), `beacon.ts` (script and receiver → pending lead) |
 | `src/storage/` | `d1.ts` (all SQL), `retry.ts` (D1 write retries for the admin API and Discord callbacks), `analytics.ts` (WAE writes, Analytics SQL reads) |
-| `src/approvals/` | `actions.ts` (**the only human-approved actions**, shared by every channel), `cases.ts`, `enforce.ts` (Cloudflare-IP protection, WAF sync), `leads.ts`, `digest.ts` (pending-flag digest with open-case context) |
+| `src/approvals/` | `actions.ts` (**the only human-approved actions**, shared by every channel), `cases.ts`, `enforce.ts` (Cloudflare-IP protection, WAF sync), `leads.ts`, `digest.ts` (pending-flag digest: ranked by Analytics Engine activity, with open-case context) |
 | `src/notify/` | `Notifier` interface and factory; `discord/` (REST client, messages, notifiers, Ed25519 verify, interactions endpoint) |
 | `src/admin/` | `router.ts` (auth and dispatch), `access.ts` (Access JWT verification), `openapi.yaml` (**the API contract**), `routes/*` (decode, leads, cases, flags, ops), `decode.ts` |
 | `src/integrations/cloudflare/` | `api.ts` (Lists, Intel, URL Scanner, Brand Protection, Abuse Reports), `ip-ranges.ts`, `abuse.ts` |
@@ -165,6 +165,7 @@ Intel and Brand Protection share the monthly Intel quota (2,500 calls on Enterpr
 ## Gotchas found while building
 
 - **WAF managed rules may block raw pasted HTML** (full of `<script>` markup) in admin JSON bodies. Send `html_b64` instead.
+- **D1 `flags.hits` undercounts.** It counts only trap hits that `TRAP_LIMITER` (2/min per IP) let through, so an IP with 100+ requests in Security Analytics can show 1 hit. The digest ranks and labels flags by Analytics Engine activity instead (`ipActivity`: trap, page and decoy events over `PENDING_TTL_DAYS`). That is still lower than Security Analytics, which also counts static assets and WAF-mitigated requests. The Analytics SQL API rejects `MAX` on sampled datasets (422); use `argMax(timestamp, timestamp)` for the newest event, and run a new WAE query against live data before relying on it, since tests stub the binding.
 - **Analytics Engine ingestion lags** by up to about a minute. Maintenance aggregation can miss very recent hotlinks; the next run picks them up. A live reverse proxy mints its token during the investigator's own capture, so the Workflow sleeps 90 s before enrichment when a token is under 2 minutes old (`needsIngestionWait`).
 - **HTMLRewriter returns attribute values raw** (`&#100;` stays `&#100;`), unlike a browser. Decode before matching (`decodeCharRefs`), or a one-character entity hides a token from the investigator but not from the beacon.
 - **HTMLRewriter calls `onEndTag` only for a literal end tag.** HTML lets pages omit `</head>` (minifiers do), and lol-html builds no tree, so an implied end tag never fires. Anything inserted at `</head>` needs a fallback (`injectCarriers` uses `<body>`, then the document end).

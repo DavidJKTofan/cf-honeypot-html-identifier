@@ -138,18 +138,43 @@ export function caseMessage(n: CaseNotice, interactive: boolean): DiscordPayload
 	);
 }
 
-export function flagsMessage(flags: FlagNotice[], total: number, interactive: boolean): DiscordPayload {
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Trap hits, pages and decoys in the window, last seen, and when the flag was created. */
+function flagActivity(f: FlagNotice, windowDays: number | null): string {
+	const a = f.activity;
+	if (!a || windowDays === null) return `${plural(f.hits, "hit", "hits")} · <t:${f.createdAt}:R>`;
+	return [
+		plural(a.trapHits, "trap hit", "trap hits"),
+		`${plural(a.pageViews, "page view", "page views")} (${windowDays} d)`,
+		...(a.decoys > 0 ? [plural(a.decoys, "decoy", "decoys")] : []),
+		...(a.lastSeen !== null ? [`last seen <t:${a.lastSeen}:R>`] : []),
+		`flagged <t:${f.createdAt}:R>`,
+	].join(" · ");
+}
+
+/**
+ * The pending-flag digest. With `activityWindowDays`, each flag shows how often its IP
+ * reached the Worker in that window (Analytics Engine, read when the digest is built), so
+ * every digest has current counts; without it, D1's trap-hit count as before.
+ */
+export function flagsMessage(flags: FlagNotice[], total: number, interactive: boolean, activityWindowDays: number | null = null): DiscordPayload {
 	const shown = flags.slice(0, 5);
+	const basis =
+		activityWindowDays === null
+			? `Top ${shown.length} by trap hits (activity lookup unavailable).`
+			: `Top ${shown.length} by activity in the last ${activityWindowDays} days: trap hits, then HTML pages served through the Worker. ` +
+				"Assets and requests the WAF stopped aren't counted, so Security Analytics shows more.";
 	return base(
 		{
 			title: `${total} pending trap flag(s)`,
 			description:
-				`Top ${shown.length} by hits. Nothing is enforced until approved; Cloudflare IPs and verified bots are never flagged.` +
+				`${basis} Nothing is enforced until approved; Cloudflare IPs and verified bots are never flagged.` +
 				(interactive ? "" : "\nCLI: `npm run hp -- approve-flags <indicator>` or `npm run hp -- reject-flags <indicator>`"),
 			fields: shown.map((f) => ({
 				name: f.indicator.slice(0, 256),
 				value:
-					`${(f.reason ?? "trap hit").slice(0, 200)} · ${f.hits} hit(s) · <t:${f.createdAt}:R>` +
+					`${(f.reason ?? "trap hit").slice(0, 200)} · ${flagActivity(f, activityWindowDays)}` +
 					(f.openCase
 						? `\n**Also in case ${code(f.openCase.id)}** (${f.openCase.status}): decide there, so this IP isn't decided twice.` +
 							(interactive ? "" : ` CLI: \`npm run hp -- case-status ${f.openCase.id}\``)

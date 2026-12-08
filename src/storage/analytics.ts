@@ -123,3 +123,63 @@ export async function topForeignHosts(env: Env, sinceUnix: number, limit = 50): 
 	});
 	return result.data.filter((r) => r.host).map((r) => ({ host: r.host, hits: Number(r.hits) }));
 }
+
+/** How often a flagged IP reached the Worker in the digest window (WAE events, sample-weighted). */
+export interface IpActivity {
+	/** Every trap hit, including those `TRAP_LIMITER` kept out of D1. */
+	trapHits: number;
+	/** HTML pages the Worker tokenized for this IP (no assets, no HEAD, nothing the WAF stopped). */
+	pageViews: number;
+	/** Decoys served (only once a flag on this IP or its JA4 was approved). */
+	decoys: number;
+	/** Unix seconds of the newest of those events, or null if the timestamp didn't parse. */
+	lastSeen: number | null;
+}
+
+/** At most this many IPs per query: the digest reads 50 candidates. */
+export const MAX_ACTIVITY_IPS = 50;
+
+/** Analytics SQL returns `YYYY-MM-DD HH:MM:SS` (UTC) or RFC 3339; anything else → null. */
+export function parseSqlTimestamp(value: unknown): number | null {
+	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(value)) return null;
+	const iso = value.replace(" ", "T");
+	const ms = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`);
+	return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
+
+/**
+ * Page, trap and decoy events per IP since `sinceUnix`, in one query. These are the
+ * requesters' own IPs (flagged scrapers), never a clone visitor's: hotlink and beacon
+ * events are scrubbed and excluded by type. Callers pass IPs exactly as stored in the
+ * flag indicator (lowercased `CF-Connecting-IP`, the same value `writeEvent` puts in blob4).
+ *
+ * `argMax(timestamp, timestamp)`, not `MAX(timestamp)`: the SQL API rejects MAX on sampled
+ * datasets (422, "Use APPROX_MAX"), while WAE datasets keep argMax, which is exact.
+ */
+export async function ipActivity(env: Env, ips: string[], sinceUnix: number): Promise<Map<string, IpActivity>> {
+	const unique = [...new Set(ips.map((ip) => ip.trim().toLowerCase()).filter(Boolean))].slice(0, MAX_ACTIVITY_IPS);
+	const out = new Map<string, IpActivity>();
+	if (unique.length === 0) return out;
+	const params: Record<string, string> = { since: new Date(sinceUnix * 1000).toISOString() };
+	unique.forEach((ip, i) => (params[`ip${i}`] = ip));
+	const result = await env.ANALYTICS_SQL.query<{ ip: string; type: string; n: number | string; last: string }>({
+		query: `SELECT blob4 AS ip, blob1 AS type, COUNT(*) AS n, argMax(timestamp, timestamp) AS last
+			FROM ${TABLE}
+			WHERE blob1 IN ('page', 'trap', 'decoy') AND blob4 IN (${unique.map((_, i) => `$ip${i}`).join(", ")}) AND timestamp >= $since
+			GROUP BY ip, type`,
+		params,
+	});
+	for (const r of result.data) {
+		const ip = String(r.ip ?? "").toLowerCase();
+		if (!unique.includes(ip)) continue;
+		const a = out.get(ip) ?? { trapHits: 0, pageViews: 0, decoys: 0, lastSeen: null };
+		const n = Math.round(Number(r.n)) || 0;
+		if (r.type === "trap") a.trapHits += n;
+		else if (r.type === "page") a.pageViews += n;
+		else if (r.type === "decoy") a.decoys += n;
+		const last = parseSqlTimestamp(r.last);
+		if (last !== null && (a.lastSeen === null || last > a.lastSeen)) a.lastSeen = last;
+		out.set(ip, a);
+	}
+	return out;
+}

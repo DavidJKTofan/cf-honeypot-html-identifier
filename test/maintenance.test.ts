@@ -33,8 +33,8 @@ interface Summary {
 const PAST = nowSec() - 3600;
 const FUTURE = nowSec() + 86_400;
 
-async function insertFlag(ip: string, f: { action: FlagAction; status: FlagStatus; expiresAt: number; hits?: number }): Promise<void> {
-	const now = nowSec();
+async function insertFlag(ip: string, f: { action: FlagAction; status: FlagStatus; expiresAt: number; hits?: number; updatedAt?: number }): Promise<void> {
+	const now = f.updatedAt ?? nowSec();
 	await env.DB.prepare(
 		`INSERT INTO flags (indicator, kind, action, status, reason, source, source_ref, created_at, updated_at, expires_at, hits)
 		 VALUES (?, 'ip', ?, ?, 'test', 'trap', '0000000000000000', ?, ?, ?, ?)`,
@@ -47,6 +47,18 @@ async function caseWithToken(id: string, host: string, status: CaseStatus, ip: s
 	await createCase(env.DB, { id, leadId: null, url: `https://${host}/`, host });
 	await updateCase(env.DB, id, { status });
 	await insertCaseTokens(env.DB, [{ case_id: id, ray_id: `${id.length.toString(16).padStart(4, "0")}${"0".repeat(12)}`, ip, asn: 64496, country: "DE", issued_at: PAST, carrier: "meta" }]);
+}
+
+/** An Analytics SQL binding that records each query and answers with `rows`. */
+function stubAnalytics(rows: Record<string, unknown>[]) {
+	const calls: { query: string; params: unknown }[] = [];
+	const binding = {
+		query: async (req: { query: string; params?: unknown }) => {
+			calls.push({ query: req.query, params: req.params });
+			return { data: rows, rows: rows.length, meta: [] };
+		},
+	} as unknown as Env["ANALYTICS_SQL"];
+	return { calls, binding };
 }
 
 /**
@@ -251,7 +263,7 @@ describe("Digest context", () => {
 		await insertFlag("203.0.113.53", { action: "decoy", status: "pending", expiresAt: FUTURE, hits: 1 });
 		await caseWithToken("case-ctx-open", "ctx-open.example", "applying", "203.0.113.51");
 		await caseWithToken("case-ctx-expired", "ctx-expired.example", "expired", "203.0.113.52");
-		const digest = await pendingFlagDigest(env.DB, 5);
+		const digest = await pendingFlagDigest(env, loadConfig(env), 5);
 		expect(digest.total).toBe(3);
 		expect(digest.inOpenCase).toBe(1);
 		expect(digest.flags.map((f) => [f.indicator, f.openCase?.id ?? null])).toEqual([
@@ -259,6 +271,96 @@ describe("Digest context", () => {
 			["ip:203.0.113.52", null],
 			["ip:203.0.113.53", null],
 		]);
+	});
+
+	it("without Analytics SQL (no local implementation) it falls back to D1 order, without activity", async () => {
+		await insertFlag("203.0.113.71", { action: "decoy", status: "pending", expiresAt: FUTURE, hits: 2 });
+		await insertFlag("203.0.113.72", { action: "decoy", status: "pending", expiresAt: FUTURE, hits: 1 });
+		const digest = await pendingFlagDigest(env, loadConfig(env), 5);
+		expect(digest.activityWindowDays).toBeNull();
+		expect(digest.flags.map((f) => [f.indicator, f.activity ?? null])).toEqual([
+			["ip:203.0.113.71", null],
+			["ip:203.0.113.72", null],
+		]);
+	});
+
+	it("ranks by Analytics Engine activity, not by D1's (rate-limited) hits or last update", async () => {
+		// Equal D1 hits: the old digest showed these newest first (.83, .82, .81).
+		await insertFlag("203.0.113.81", { action: "decoy", status: "pending", expiresAt: FUTURE, updatedAt: nowSec() - 300 });
+		await insertFlag("203.0.113.82", { action: "decoy", status: "pending", expiresAt: FUTURE, updatedAt: nowSec() - 200 });
+		await insertFlag("203.0.113.83", { action: "decoy", status: "pending", expiresAt: FUTURE, updatedAt: nowSec() - 100 });
+		const sql = stubAnalytics([
+			{ ip: "203.0.113.81", type: "trap", n: 12, last: "2026-12-07 10:00:00" },
+			{ ip: "203.0.113.81", type: "page", n: 140, last: "2026-12-07 11:30:00" },
+			{ ip: "203.0.113.82", type: "page", n: 9, last: "2026-12-06 08:00:00" },
+		]);
+		const digest = await pendingFlagDigest({ ...env, ANALYTICS_SQL: sql.binding } as Env, loadConfig(env), 5);
+		expect(digest.activityWindowDays).toBe(14);
+		expect(digest.flags.map((f) => [f.indicator, f.activity])).toEqual([
+			["ip:203.0.113.81", { trapHits: 12, pageViews: 140, decoys: 0, lastSeen: Date.UTC(2026, 11, 7, 11, 30) / 1000 }],
+			// No trap event in WAE, but D1 recorded one: D1's count is the floor.
+			["ip:203.0.113.82", { trapHits: 1, pageViews: 9, decoys: 0, lastSeen: Date.UTC(2026, 11, 6, 8) / 1000 }],
+			["ip:203.0.113.83", { trapHits: 1, pageViews: 0, decoys: 0, lastSeen: null }],
+		]);
+	});
+
+	it("queries one bound param per IP, skips non-IP indicators, and bounds the time window", async () => {
+		await insertFlag("203.0.113.91", { action: "decoy", status: "pending", expiresAt: FUTURE });
+		await insertFlag("2001:db8::91", { action: "decoy", status: "pending", expiresAt: FUTURE });
+		await env.DB.prepare(
+			`INSERT INTO flags (indicator, kind, action, status, reason, source, source_ref, created_at, updated_at, expires_at, hits)
+			 VALUES ('ja4:t13d1516h2_8daaf6152771_806a8c22fdea', 'ja4', 'decoy', 'pending', 'test', 'manual', NULL, ?, ?, ?, 5)`,
+		)
+			.bind(nowSec(), nowSec(), FUTURE)
+			.run();
+		const sql = stubAnalytics([]);
+		const before = nowSec();
+		const digest = await pendingFlagDigest({ ...env, ANALYTICS_SQL: sql.binding } as Env, loadConfig(env), 5);
+		expect(digest.total).toBe(3);
+		expect(sql.calls).toHaveLength(1);
+		const call = sql.calls[0]!;
+		expect(call.query).toMatch(/timestamp >= \$since/);
+		// The live SQL API answers 422 for MAX on a sampled dataset (found on the first deploy).
+		expect(call.query).not.toMatch(/\bMAX\(/i);
+		expect(call.query).toContain("argMax(timestamp, timestamp)");
+		expect(call.query).toMatch(/blob1 IN \('page', 'trap', 'decoy'\)/);
+		const params = call.params as Record<string, string>;
+		expect(Object.keys(params).sort()).toEqual(["ip0", "ip1", "since"]);
+		expect([params.ip0, params.ip1].sort()).toEqual(["2001:db8::91", "203.0.113.91"]);
+		const since = Date.parse(params.since!) / 1000;
+		expect(since).toBeGreaterThanOrEqual(before - 14 * 86_400 - 1);
+		expect(since).toBeLessThanOrEqual(nowSec() - 14 * 86_400 + 1);
+		// The JA4 flag is still shown, just without activity.
+		expect(digest.flags.find((f) => f.indicator.startsWith("ja4:"))?.activity).toBeUndefined();
+	});
+
+	it("reads up to 50 candidates and surfaces an active one that D1 ranks last", async () => {
+		for (let i = 0; i < 6; i++) await insertFlag(`198.51.100.${10 + i}`, { action: "decoy", status: "pending", expiresAt: FUTURE, hits: 3, updatedAt: nowSec() - i });
+		await insertFlag("198.51.100.99", { action: "decoy", status: "pending", expiresAt: FUTURE, hits: 1, updatedAt: nowSec() - 3600 });
+		const sql = stubAnalytics([{ ip: "198.51.100.99", type: "trap", n: 40, last: "2026-12-07T12:00:00Z" }]);
+		const digest = await pendingFlagDigest({ ...env, ANALYTICS_SQL: sql.binding } as Env, loadConfig(env), 5);
+		expect(digest.total).toBe(7);
+		expect(digest.flags).toHaveLength(5);
+		expect(digest.flags[0]).toMatchObject({ indicator: "ip:198.51.100.99", activity: { trapHits: 40 } });
+		expect(Object.keys(sql.calls[0]!.params as object)).toHaveLength(8); // 7 IPs + since
+	});
+
+	it("renders each IP's activity and says what the counts cover", () => {
+		const flags = [
+			{ indicator: "ip:203.0.113.101", reason: "trap hit (bot score 4)", hits: 1, createdAt: 1_700_000_000, activity: { trapHits: 3, pageViews: 112, decoys: 0, lastSeen: 1_700_100_000 } },
+			{ indicator: "ip:203.0.113.102", reason: "trap hit", hits: 1, createdAt: 1_700_000_000, activity: { trapHits: 1, pageViews: 1, decoys: 2, lastSeen: null } },
+		];
+		const msg = flagsMessage(flags, 6, true, 14);
+		const embed = msg.embeds[0] as { description: string; fields: { value: string }[] };
+		expect(embed.description).toContain("by activity in the last 14 days");
+		expect(embed.description).toContain("Security Analytics shows more");
+		expect(embed.fields[0]?.value).toBe("trap hit (bot score 4) · 3 trap hits · 112 page views (14 d) · last seen <t:1700100000:R> · flagged <t:1700000000:R>");
+		expect(embed.fields[1]?.value).toBe("trap hit · 1 trap hit · 1 page view (14 d) · 2 decoys · flagged <t:1700000000:R>");
+		expect(msg.components).toHaveLength(2);
+		const fallback = flagsMessage([{ indicator: "ip:203.0.113.103", reason: "trap hit", hits: 2, createdAt: 1_700_000_000 }], 1, true, null);
+		const fe = fallback.embeds[0] as { description: string; fields: { value: string }[] };
+		expect(fe.description).toContain("activity lookup unavailable");
+		expect(fe.fields[0]?.value).toBe("trap hit · 2 hits · <t:1700000000:R>");
 	});
 
 	it("the digest message tells approvers to decide in the case, and keeps the buttons", () => {

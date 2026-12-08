@@ -67,6 +67,11 @@ export interface FlagNotice {
 	reason: string | null;
 	hits: number;
 	createdAt: number;
+	/**
+	 * How often this IP reached the Worker in the digest window (Analytics Engine). Absent
+	 * when the lookup failed or the indicator isn't an IP: then `hits` (D1, trap hits only) is all there is.
+	 */
+	activity?: { trapHits: number; pageViews: number; decoys: number; lastSeen: number | null };
 	/** An open case whose decoded tokens name this IP: decide it there, not twice. */
 	openCase?: { id: string; status: string };
 }
@@ -82,7 +87,8 @@ export interface Notifier {
 	 */
 	updateLead(ref: NotifyRef, n: LeadNotice): Promise<boolean>;
 	notifyCase(n: CaseNotice): Promise<NotifyRef | null>;
-	notifyFlags(flags: FlagNotice[], totalPending: number): Promise<NotifyRef | null>;
+	/** `activityWindowDays`: days behind each flag's `activity`, or null when it couldn't be read. */
+	notifyFlags(flags: FlagNotice[], totalPending: number, activityWindowDays?: number | null): Promise<NotifyRef | null>;
 	/** Mark a previously posted request as handled (e.g. approved from the admin API). */
 	resolve(ref: NotifyRef, summary: string): Promise<void>;
 	test(): Promise<NotifyRef | null>;
