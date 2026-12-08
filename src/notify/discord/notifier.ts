@@ -42,8 +42,8 @@ export class DiscordBotNotifier implements Notifier {
 		return this.post(caseMessage(n, true));
 	}
 
-	notifyFlags(flags: FlagNotice[], total: number): Promise<NotifyRef> {
-		return this.post(flagsMessage(flags, total, true));
+	notifyFlags(flags: FlagNotice[], total: number, activityWindowDays: number | null = null): Promise<NotifyRef> {
+		return this.post(flagsMessage(flags, total, true, activityWindowDays));
 	}
 
 	async resolve(ref: NotifyRef, summary: string): Promise<void> {
@@ -82,8 +82,8 @@ export class DiscordWebhookNotifier implements Notifier {
 		return this.post(caseMessage(n, false));
 	}
 
-	notifyFlags(flags: FlagNotice[], total: number): Promise<NotifyRef | null> {
-		return this.post(flagsMessage(flags, total, false));
+	notifyFlags(flags: FlagNotice[], total: number, activityWindowDays: number | null = null): Promise<NotifyRef | null> {
+		return this.post(flagsMessage(flags, total, false, activityWindowDays));
 	}
 
 	async resolve(): Promise<void> {

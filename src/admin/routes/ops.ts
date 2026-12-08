@@ -20,10 +20,10 @@ export const opsRoutes: AdminRoute = async ({ env, cfg, method, path }) => {
 	}
 
 	if (path === "/notify/flags") {
-		const { flags, total, inOpenCase } = await pendingFlagDigest(env.DB, 5);
+		const { flags, total, inOpenCase, activityWindowDays } = await pendingFlagDigest(env, cfg, 5);
 		if (total === 0) return json({ ok: true, sent: false, reason: "no pending flags" });
-		const ref = await notifySafe(env, cfg, "flags", (n) => n.notifyFlags(flags, total), { rateLimit: false });
-		return json({ ok: ref !== null, total, inOpenCase, ref });
+		const ref = await notifySafe(env, cfg, "flags", (n) => n.notifyFlags(flags, total, activityWindowDays), { rateLimit: false });
+		return json({ ok: ref !== null, total, inOpenCase, activityWindowDays, ref });
 	}
 
 	if (path === "/maintenance/run") {

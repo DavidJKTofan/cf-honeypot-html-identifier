@@ -558,8 +558,12 @@ paths:
     post:
       tags: [ops]
       operationId: notifyFlags
-      summary: Send the pending trap-flag digest now (top 5 by hits)
-      description: It is also sent by the daily maintenance run. CLI `hp notify-flags`.
+      summary: Send the pending trap-flag digest now (the 5 most active)
+      description: |
+        It is also sent by the daily maintenance run. CLI `hp notify-flags`. Flags are ranked by activity in the last
+        `PENDING_TTL_DAYS` days (at most 90), read from Analytics Engine when the digest is built: trap hits, then HTML
+        pages served through the Worker. `activityWindowDays` is null when that lookup failed; the digest then ranks by
+        D1 trap hits.
       responses:
         "200":
           description: Digest sent, or nothing pending
@@ -571,6 +575,8 @@ paths:
                   ok: { type: boolean }
                   sent: { type: boolean }
                   total: { type: integer }
+                  inOpenCase: { type: integer, description: Shown flags whose IP is part of an open case }
+                  activityWindowDays: { type: [integer, "null"], description: Days of Analytics Engine activity behind the counts }
                   ref: { type: [string, "null"] }
                   reason: { type: string }
         "404": { $ref: "#/components/responses/NotFound" }

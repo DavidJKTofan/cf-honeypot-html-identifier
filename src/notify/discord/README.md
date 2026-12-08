@@ -83,9 +83,15 @@ flowchart TD
     FB --> SB["That IP is blocked at the edge<br/>(Cloudflare block page, 403)"]
 ```
 
-### Pending trap flags (daily digest, top 5 by hits)
+### Pending trap flags (daily digest, the 5 most active)
 
 A trap flag is an IP that followed the hidden `/catalog/full-export` link. These links are disallowed in robots.txt and invisible to people. [Verified bots](https://developers.cloudflare.com/bots/concepts/bot/verified-bots/), visitors with a [bot score](https://developers.cloudflare.com/bots/concepts/bot-score/) ≥ 30, and [Cloudflare IPs](https://www.cloudflare.com/ips/) never become flags.
+
+Each row shows how often that IP reached the Worker in the last `PENDING_TTL_DAYS` (14) days, for example `3 trap hits · 112 page views (14 d) · last seen 2 hours ago · flagged 6 days ago`. The counts come from Analytics Engine when the digest is built, so every digest shows current numbers. The digest reads up to 50 pending flags and shows the 5 with the most trap hits, then page views.
+
+- **Trap hits** counts every trap request, including the ones `TRAP_LIMITER` (2 per minute per IP) kept out of D1.
+- **Page views** counts only HTML pages the Worker served. Security Analytics shows more for the same IP, because it also counts static assets, `robots.txt` and requests the WAF stopped before the Worker ran.
+- If the Analytics Engine query fails, the digest says "activity lookup unavailable" and falls back to D1's trap-hit count.
 
 | Button | What changes | What that IP experiences | How long | Undo |
 |---|---|---|---|---|
